@@ -632,6 +632,13 @@ Built by Claude Opus 5.5 the same day.
   the check's own region test, so with Leaf Reach a marked leaf within 7 of an unloaded chunk waits, marked, until the
   land is loaded, where at beta's reach it was 5; checked on the real server with this mod (`ServerWorldFixesTest`,
   `docs/fixes.md`). With that fix off, beta's leftover decides there again, now within 7.
+- **Cost** (Claude Opus 5.5, 2026-11-15, from a hang audit, estimated from the 19 µs a check measured against beta's
+  7): a marked leaf's check reads the 13x13x13 cube where beta's read 9x9x9, about 2.7 times as long. Checks come
+  only from random ticks on marked leaves, so the count is beta's: in newly made forest, where generation marks many
+  leaves, a few ms a tick across the land round a player for a minute or so; a broken log or a blast's logs mark
+  more, at about 10-20 µs a log. Left as it is: a search outward from the leaf to the first log would give the same
+  answer from far fewer reads, but it replaces the code Faithful Core's tree hooks and Old Faithful's #85 fix work
+  through, so it isn't a change without risk for what it saves.
 
 ### Modern skins
 

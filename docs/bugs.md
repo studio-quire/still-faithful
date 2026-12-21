@@ -1079,6 +1079,7 @@ Cost (`tools/bench.py` configurations `fixes` and `fixesbeta`, Far, Max FPS, 854
 `local/bench/seams-cost/`): median frame 1.54 against 1.34 ms standing, 1.38 against 1.29 turning, 2.02 against 1.93
 flying, so 0.1 to 0.2 ms a frame for the per-chunk matrix calls (a push, a translation and a pop for each chunk drawn,
 instead of one for each 1024-block region); nothing under vsync.
+No more dots seen in play since #70's and #72's fixes.
 
 ### 71. Lines over the block-breaking cracks (seen, not reproduced; set aside)
 Reported from play in Still Faithful: looking down, breaking the
@@ -1115,6 +1116,7 @@ frames at each of the three places without it, 0 with it (the stray pixel went t
 pixels change (875 to 963 of 1.44 million in each view's first frame), nearly all by under 25 levels of 255: pixels
 on a texel boundary inside a face taking the neighbouring texel. Its cost is a few comparisons per quad while chunks
 are built (reasoned, not benchmarked).
+No more dots seen in play since #70's and #72's fixes.
 
 ### 80. A dark hairline down the seam between two blocks (seen in pictures, not looked into)
 Seen by Claude Opus 5.5 in `:harness:sceneShotStill` pictures (2026-11-08, checking Still Faithful's chest lids): with
@@ -1256,6 +1258,7 @@ None of these took damage: the eye stays above the block it sank into. A zombie 
 ways. A server's player has no step height, so on a server only mobs are affected.
 Digests over 38 million ticks (A, W, S, `docs/building.md`): open-air walks and wanders identical in all 4500 cells with
 both switches on and off. With roofs, 94 of 4500 differ, all with a roof low enough to clip the rise; with both fixes, ticks overlapping a block go from 20,912 to 0.
+Not seen again in play since the fix.
 
 ### 75. Rejoining against a wall lets you walk into it (T, seen)
 Found looking into #74 (2026-11-06). `Entity.read` calls `setPosition`, which rebuilds the box as x plus and minus
@@ -1286,6 +1289,7 @@ exact (1.79 million rebuilds with a camera offset, 0 below the floor). A wall th
 Digests: S differs in about a third of its cells, by design, since each holds 100 reads. Elsewhere only a placing can show it: 2 of 60
 cells in F, a scene's start landing 7e-8 past a sixteenth by chance (replayed). A and W identical. A multiplayer login beside a
 wall wasn't run; it's the same rebuild.
+Not seen again in play since the fix.
 
 ### 76. Squid walk (T, seen)
 `Entity.move` plays footsteps and calls the block's `onSteppedOn` for anything whose `bypassesSteppingEffects()` is true (the

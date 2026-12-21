@@ -17,6 +17,7 @@ import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
 import java.net.ServerSocket;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -33,6 +34,8 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.world.chunk.storage.RegionFile;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 /**
  * The real b1.7.3 dedicated server with oldfaithful-saves: damaged chunks are kept and reported, never regenerated
@@ -281,6 +284,135 @@ class ServerSaveTest {
 		// The Nether's own spawn for this seed, which vanilla left in level.dat.
 		assertTrue(spawn[0] != 0 || spawn[2] != 0, "this seed's overworld spawn should lie away from the Nether's 0, 0");
 		delete(run);
+	}
+
+	/**
+	 * A region file another program holds (Windows locks are binding, so locking it here is that program): its chunks
+	 * show as new terrain and are never saved, the server saves and stops as usual, and once the file is let go every
+	 * chunk in it is as it was. Beta's own opener would carry on with an empty index.
+	 */
+	@Test
+	@EnabledOnOs(OS.WINDOWS)
+	void regionHeldByAnotherProgram() throws Exception {
+		fresh();
+		try (Server s = new Server()) {
+			s.await(l -> l.contains("Done ("), 300);
+			s.saveAndStop();
+		}
+		NbtCompound data = levelData(world);
+		File held = regionOf(new int[] {data.getInt("SpawnX") >> 4, data.getInt("SpawnZ") >> 4});
+		byte[] before = Files.readAllBytes(held.toPath());
+		String message = held.getName() + ") couldn't be opened";
+		try (RandomAccessFile raf = new RandomAccessFile(held, "rw"); FileLock lock = raf.getChannel().lock(); Server s = new Server()) {
+			s.await(l -> l.contains("Done ("), 300);
+			s.saveAndStop();
+			List<String> lines = s.lines();
+			assertEquals(1, lines.stream().filter(l -> l.contains(message)).count(), "reported, once");
+			assertTrue(!has(lines, "NullPointerException"), "the unopened file threw:\n" + String.join("\n", lines));
+		}
+		assertArrayEquals(before, Files.readAllBytes(held.toPath()), "the held file changed");
+		assertClean(world);
+		try (Server s = new Server()) {
+			s.await(l -> l.contains("Done ("), 300);
+			s.saveAndStop();
+			assertTrue(!has(s.lines(), "couldn't be"), "the file let go still doesn't read");
+		}
+		assertClean(world);
+		delete(run);
+	}
+
+	/**
+	 * New land whose region file can't be made, as on a full disk (here a folder in its place): no saved land is told of,
+	 * and once the file can be made all of it saves, chunks nothing has changed since their failed save included.
+	 */
+	@Test
+	void newLandSavesOnceItsFileCanBeMade() throws Exception {
+		fresh();
+		try (Server s = new Server()) {
+			s.await(l -> l.contains("Done ("), 300);
+			s.saveAndStop();
+		}
+		NbtCompound data = levelData(world);
+		File region = regionOf(new int[] {data.getInt("SpawnX") >> 4, data.getInt("SpawnZ") >> 4});
+		List<Integer> land = entriesIn(region);
+		assertTrue(land.size() > 50, "only " + land.size() + " chunks");
+		delete(world.resolve("region"));
+		Files.createDirectories(region.toPath());
+		try (Server s = new Server()) {
+			s.await(l -> l.contains("Done ("), 300);
+			s.send("save-all");
+			s.await(l -> l.contains("Save complete."), 120);
+			assertTrue(has(s.lines(), "Could not save a chunk to"), "the blocked file was saved to");
+			assertTrue(!has(s.lines(), ") couldn't be opened; another"), "told of saved land where there's none");
+			Files.delete(region.toPath());
+			s.saveAndStop();
+		}
+		List<Integer> missing = new ArrayList<>(land);
+		missing.removeAll(entriesIn(region));
+		assertEquals(List.of(), missing, "chunks never saved, of " + land.size());
+		assertClean(world);
+		delete(run);
+	}
+
+	/**
+	 * A world from before region files, converted as it opens: vanilla's conversion deletes every original even if some
+	 * chunk couldn't be converted. With one damaged, all of them stay; with none, they go, as in vanilla.
+	 */
+	@Test
+	void conversionKeepsOriginalsItCouldntConvert() throws Exception {
+		fresh();
+		try (Server s = new Server()) {
+			s.await(l -> l.contains("Done ("), 300);
+			s.saveAndStop();
+		}
+		for (boolean damaged : new boolean[] {false, true}) {
+			List<Path> originals = toAlphaFormat();
+			assertTrue(originals.size() > 100, "only " + originals.size() + " chunks");
+			Path bad = originals.get(originals.size() / 2);
+			if (damaged) Files.write(bad, new byte[] {1, 2, 3});
+			try (Server s = new Server()) {
+				s.await(l -> l.contains("Done ("), 300);
+				s.saveAndStop();
+				assertEquals(damaged, has(s.lines(), "couldn't be converted from the older save format"));
+			}
+			for (Path p : originals) assertEquals(damaged, Files.exists(p), p.toString());
+			assertClean(world);
+		}
+		delete(run);
+	}
+
+	/** Rewrites the overworld as beta 1.2 and before kept it, a gzipped file a chunk, and its level.dat to match; the files. */
+	private List<Path> toAlphaFormat() throws IOException {
+		List<Path> made = new ArrayList<>();
+		Path regions = world.resolve("region");
+		List<Path> files;
+		try (Stream<Path> list = Files.list(regions)) {
+			files = list.filter(p -> p.toString().endsWith(".mcr")).toList();
+		}
+		for (Path p : files) {
+			RegionFile region = new RegionFile(p.toFile());
+			try {
+				for (int i = 0; i < 1024; i++) {
+					if (!region.hasChunkData(i & 31, i >> 5)) continue;
+					NbtCompound root = NbtIo.read(region.getChunkInputStream(i & 31, i >> 5));
+					int x = root.getCompound("Level").getInt("xPos"), z = root.getCompound("Level").getInt("zPos");
+					Path file = world.resolve(Integer.toString(x & 63, 36)).resolve(Integer.toString(z & 63, 36))
+							.resolve("c." + Integer.toString(x, 36) + "." + Integer.toString(z, 36) + ".dat");
+					Files.createDirectories(file.getParent());
+					NbtIo.writeCompressed(root, Files.newOutputStream(file));
+					made.add(file);
+				}
+			} finally {
+				region.close();
+			}
+		}
+		delete(regions);
+		NbtCompound root = new NbtCompound();
+		NbtCompound data = levelData(world);
+		data.putInt("version", 0);
+		root.put("Data", data);
+		NbtIo.writeCompressed(root, Files.newOutputStream(world.resolve("level.dat")));
+		return made;
 	}
 
 	/**

@@ -51,6 +51,11 @@ the end of its last sector, in one write, so the file is never left a partial se
 constructor opens a file, a file that is a partial sector long anyway (from before, or another tool) is padded at the
 end (`RegionWrites.alignBeforeOpen`, logged), so the constructor's own padding never runs.
 
+**Saves that fail** (`FailedSaves`): a chunk that couldn't be written (a full disk) is saved again as beta saves one with
+entities in it, every 30 seconds and at each full save, while it's loaded. Beta marks a chunk saved whether or not it
+was, so one nothing changed again was never written, even with room made since, and opened next time as it was before,
+or as new land.
+
 **Oversized chunks** (`Oversized`): the record goes to `region/purefaithful-oversized/r.X.Z.<lx>.<lz>.dat`, stamped with
 the header entry and time the region held when it was written; the region keeps its previous record, which plain
 b1.7.3 reads. The side file counts only while the region still holds exactly that entry, so a later save of the chunk
@@ -87,6 +92,14 @@ walked and every length checked before the game's parser sees it (`NbtCheck`), a
   no permission), the chunk shows as generated terrain but is never saved this session, so the record stays on disk
   as it was; it isn't populated either, which would spill trees and ores from made-up terrain into its real
   neighbours;
+- a region file that can't be opened, or whose index can't be read (another program holding it), isn't used at all
+  until it opens whole (`RegionFileMixin.oldfaithful$open`, tried again as its chunks load and save): its chunks show as
+  generated terrain and are never saved, told once each time the world is opened. A file with nothing in it yet (new land
+  whose file a full disk won't take) holds nothing to protect, so its chunks save once it can be made
+  (`ServerSaveTest.newLandSavesOnceItsFileCanBeMade`, a folder standing in for the full disk; before `FailedSaves`, 155 of
+  156 chunks never did). Vanilla's constructor carries on with whatever of the index it had
+  read, so the rest read as never generated, and once the file was let go they were saved over the real ones (found
+  2026-12-21; `ServerSaveTest.regionHeldByAnotherProgram`);
 - each case is logged (`[purefaithful-saves] WARN`) with the file-format detail and, on the client, said in chat in
   the player's words: what happened, where, and where the original is kept ("Still Faithful: The chunk at blocks X, Z
   ...", under the edition running; `Notices`).
@@ -97,7 +110,8 @@ isn't reported every session. A healthy chunk loads exactly as vanilla loads it.
 file forced before either rename, off the game thread (the game saves level.dat every 2 seconds). A crash between the
 two renames leaves a complete `level.dat_new`, which loading prefers to the older `level.dat_old`. If neither
 level.dat can be read, both are copied to `corrupt/` and the player told before the game writes new ones; if they
-can't be copied, level.dat isn't saved this session. Renaming a world in the menu replaces level.dat whole
+can't be copied, level.dat isn't saved until it has been read (the world opened again in single player; on a server,
+the next start), or a copy can be kept. Renaming a world in the menu replaces level.dat whole
 (`AlphaWorldStorageSourceMixin`) instead of rewriting it in place. On a server with `allow-nether=false`, the
 Nether's copy of the data is marked when the world is made (`ReadOnlyServerWorldMixin`, the tick loop's own check) and
 never written (`UntickedNether`); the overworld's, saved just before it and by every autosave, stands. With the Nether
@@ -110,7 +124,7 @@ last's data after it's saved (`Minecraft.changeDimension`).
 **Player files** (`AlphaWorldStoragePlayersMixin`, server): written to a temporary file of its own, forced, renamed
 over `<name>.dat` in one step; a queued save is finished before that player's file is read; an unreadable one is
 copied aside before the game replaces it, and if it can't be copied (a file another program holds is the usual
-cause) that player's file isn't saved over this session. **Map files and idcounts.dat** (`PersistentStateManagerMixin`):
+cause) that player's file isn't saved over until it reads, or a copy is kept, when they next join. **Map files and idcounts.dat** (`PersistentStateManagerMixin`):
 written to a temporary file of its own, then checked to be complete NBT (the game's NbtIo closes its stream in a
 `finally`, so a save that threw halfway still closes it) before it's forced and renamed over the target; a failed
 write or an incomplete file leaves the previous one.
@@ -136,7 +150,7 @@ save's `commitAll` returns only when every save, including one another thread is
   unaligned file wipes vanilla's index (the control) and keeps every entry once aligned first; oversized chunks, and a
   side file superseded by plain b1.7.3; the NBT pre-check. `FileSafetyTest`: never two saves of one file at once and
   commitAll waits for one in flight; the newer save wins; half-written map and idcounts files never replace good ones;
-  a chunk, player file or level.dat whose copy can't be kept is never saved over. **KillTest**: the writer fills 256
+  a chunk, player file or level.dat whose copy can't be kept is never saved over, and the last two save again once one is. **KillTest**: the writer fills 256
   chunks, then saves precompressed records flat out (so nearly all its time is in the write) and is killed outright
   (TerminateProcess) at random moments, 30 times on the same file (`-Pkills=150` for more); after each kill every one
   of the 256 must be there (a missing one counts), complete and in its place, and the file a whole number of sectors.
@@ -181,7 +195,7 @@ save's `commitAll` returns only when every save, including one another thread is
 
 Not tested here: a real power cut (the ordering argument above is the evidence; no test on this PC can cut power
 between a write and the disk); the chat notice on screen (logged and queued; the start-up test's world has nothing
-damaged); a file locked by another program (the retry path).
+damaged); a full disk itself (a folder in the region file's place stands in for one).
 
 ## Doubts and limits
 
@@ -198,7 +212,9 @@ damaged); a file locked by another program (the retry path).
 - StationAPI replaces chunk storage with its own format, which still writes through `RegionFile` (so the crash-safe
   writes apply) but loads through its own code, so the careful load doesn't.
 - Pre-region (Alpha-format) worlds go through `AlphaChunkStorage`'s own save, which vanilla converts away on opening;
-  not covered.
+  not covered. The conversion is: vanilla deletes every original even if chunks failed to convert (a full disk, a damaged
+  file); if any did, they're all kept and the player told (`RegionWorldStorageSourceMixin`; `ServerSaveTest.conversionKeepsOriginalsItCouldntConvert`, on the server's own
+  conversion).
 - Temporary files from a crash mid-save (`*.oftmp`) are left behind, harmless.
 - A missing or wrong-size block light array is reset to zeros, which is also what vanilla ends with (its "recompute",
   `Chunk.method_857`, is empty in b1.7.3); the light fills back in as blocks around it update.

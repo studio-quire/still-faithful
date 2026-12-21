@@ -4,7 +4,7 @@
 
 Minecraft beta 1.7.3 with the polish later versions brought while the game stayed beta in content. Still Faithful is
 [Old Faithful](https://github.com/studio-quire/old-faithful) (beta as it was meant to work, on
-[Pure Faithful](https://github.com/studio-quire/pure-faithful): safe online, faster, and unable to lose your world)
+[Pure Faithful](https://github.com/studio-quire/pure-faithful): safe online, faster, with saves that survive a crash)
 plus the improvements that came after beta, each on a switch. Nothing new to collect or craft; beta's world, made
 kinder to live in. Open source, from [Studio Quire](https://studioquire.org/).
 
@@ -119,6 +119,10 @@ You need a Minecraft account that owns the game, and [Prism Launcher](https://pr
 1. Download **StillFaithful-&lt;version&gt;.zip** from [the latest release](https://github.com/studio-quire/still-faithful/releases).
 2. In Prism Launcher: **Add Instance > Import**, choose the zip (or paste the download link), **OK**.
 3. Launch it. Prism downloads beta 1.7.3 and its sounds from Mojang, and, if you let it, a Java 21 runtime.
+
+To update from an earlier version, import the new zip the same way, as a new instance, and before you first launch it
+copy these from the old one's `.minecraft`: `saves` (your worlds), `stats` (your statistics and achievements), `config`
+(the mods' settings) and `options.txt` (your controls and the game's own options).
 
 Everything else is inside the zip, and nothing comes from us. Besides Mojang (your login, skins and sounds) and the
 servers you join, the game reaches one other place: on its first start it fetches beta's own bow and door sounds

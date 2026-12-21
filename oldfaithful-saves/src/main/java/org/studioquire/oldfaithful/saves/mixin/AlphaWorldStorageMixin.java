@@ -4,6 +4,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.util.List;
 
+import net.fabricmc.api.EnvType;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
 import net.minecraft.nbt.NbtIo;
@@ -63,11 +65,18 @@ abstract class AlphaWorldStorageMixin {
 	private void oldfaithful$load(CallbackInfoReturnable<WorldProperties> cir) {
 		SafeFiles.flush(new File(dir, "level.dat"));
 		NbtCompound data = WorldFiles.interruptedLevel(dir);
-		if (data != null) cir.setReturnValue(new WorldProperties(data));
+		if (data == null) return;
+		oldfaithful$read();
+		cir.setReturnValue(new WorldProperties(data));
 	}
 
 	@Inject(method = "loadProperties", at = @At("RETURN"))
 	private void oldfaithful$loaded(CallbackInfoReturnable<WorldProperties> cir) {
-		if (cir.getReturnValue() == null) WorldFiles.levelUnreadable(dir);
+		if (cir.getReturnValue() != null || WorldFiles.levelUnreadable(dir)) oldfaithful$read();
+	}
+
+	/** level.dat read, or nothing of it is left to lose. */
+	private void oldfaithful$read() {
+		if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) WorldFiles.readable(new File(dir, "level.dat"));
 	}
 }

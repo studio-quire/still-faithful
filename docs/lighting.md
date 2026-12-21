@@ -140,6 +140,13 @@ fixes, are marked; the spread made the server's start faster than vanilla's own.
 
 `-Doldfaithful.lighting.stats=true` logs the checks, cells found wrong and the queue's peak every ten seconds.
 
+On a server, a login, respawn or teleport into land that isn't loaded loads the whole view in one tick (beta's own
+hitch, a few hundred ms), and the next tick's pass checks every chunk it brought (about 441 at view distance 10), some
+130-180 ms more by the figure above (estimated, not measured; Claude Opus 5.5, 2026-11-15, from a hang audit). Not
+spread over ticks: chunks left unchecked meanwhile would keep beta's wrong light for those ticks, which mob spawning
+there would read, so it isn't a change without side effects, and it's left. `Stats` keeps totals over
+ten seconds only, so measuring it would want the longest single pass added.
+
 ## What changes for players
 
 - Lava lakes (on the surface and underground) light their surroundings as soon as they load, near or far, and the

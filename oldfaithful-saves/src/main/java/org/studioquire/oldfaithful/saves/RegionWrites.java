@@ -5,6 +5,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
@@ -398,6 +400,7 @@ public final class RegionWrites {
 			for (int i = 0; i < 16 && pending() && commitOnce(); i++) {
 			}
 		} catch (IOException e) {
+			SaveWarnings.countFailure();
 			Log.warn("Could not finish saving " + file + ": " + e);
 		}
 		synchronized (owner) {
@@ -427,24 +430,36 @@ public final class RegionWrites {
 		}
 	}
 
-	// --- for tests ---------------------------------------------------------------------------------------------------
-
-	/** Opens a region file as vanilla's constructor does (header, sector flags), for tests without the game. */
-	static RegionWrites openForTest(File file, int[] chunkBlockInfo, int[] chunkSaveTimes, ArrayList<Boolean> flags,
-			RandomAccessFile raf) throws IOException {
-		if (raf.length() % SECTOR != 0) throw new IOException("unaligned: open through alignBeforeOpen, as the game does");
+	/**
+	 * Reads a region file's header as vanilla's constructor does (a new file gets an empty one), all of it or, throwing,
+	 * none: for a file that constructor couldn't open or read. {@link #alignBeforeOpen} runs first.
+	 */
+	public static RegionWrites open(Object owner, File file, int[] chunkBlockInfo, int[] chunkSaveTimes,
+			ArrayList<Boolean> flags, RandomAccessFile raf) throws IOException {
+		if (raf.length() % SECTOR != 0) throw new IOException("not a whole number of sectors: " + file);
 		if (raf.length() < 2 * SECTOR) {
 			raf.seek(raf.length());
 			raf.write(new byte[(int) (2 * SECTOR - raf.length())]);
 		}
+		byte[] header = new byte[2 * SECTOR];
+		raf.seek(0);
+		raf.readFully(header);
 		int whole = (int) (raf.length() / SECTOR);
 		for (int s = 0; s < whole; s++) flags.add(Boolean.TRUE);
 		flags.set(0, false);
 		flags.set(1, false);
-		raf.seek(0);
-		for (int i = 0; i < 1024; i++) chunkBlockInfo[i] = raf.readInt();
-		for (int i = 0; i < 1024; i++) chunkSaveTimes[i] = raf.readInt();
-		return new RegionWrites(new Object(), file, raf, chunkBlockInfo, chunkSaveTimes, flags);
+		IntBuffer ints = ByteBuffer.wrap(header).asIntBuffer();
+		ints.get(chunkBlockInfo);
+		ints.get(chunkSaveTimes);
+		return new RegionWrites(owner, file, raf, chunkBlockInfo, chunkSaveTimes, flags);
+	}
+
+	// --- for tests ---------------------------------------------------------------------------------------------------
+
+	/** Opens a region file for tests without the game. */
+	static RegionWrites openForTest(File file, int[] chunkBlockInfo, int[] chunkSaveTimes, ArrayList<Boolean> flags,
+			RandomAccessFile raf) throws IOException {
+		return open(new Object(), file, chunkBlockInfo, chunkSaveTimes, flags, raf);
 	}
 
 	/** Reads a whole small file (helpers for tests and backups). */

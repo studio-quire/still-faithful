@@ -200,6 +200,9 @@ public abstract class LibraryTestTask extends ClientStartupTask {
 
 	protected void runStages() throws Exception {
 		List<String> chosen = getStages().get();
+		// A name that's no stage would run nothing and pass.
+		List<String> unknown = chosen.stream().filter(name -> !stages().containsKey(name)).toList();
+		if (!unknown.isEmpty()) throw new GradleException("No such stage: " + unknown + "; there's " + stages().keySet());
 		for (Map.Entry<String, Stage> e : stages().entrySet()) {
 			// The core's own check: it doesn't change with the mods, so it runs by name (`coreInertTest`).
 			if (chosen.isEmpty() ? e.getKey().equals("inert") : !chosen.contains(e.getKey())) continue;

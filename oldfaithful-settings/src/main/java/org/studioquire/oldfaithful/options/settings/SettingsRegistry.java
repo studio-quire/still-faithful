@@ -5,10 +5,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -57,6 +59,8 @@ public final class SettingsRegistry {
 	private final Map<String, Group> changes = new LinkedHashMap<>();
 	private final Map<String, Group> mods = new LinkedHashMap<>();
 	private final Map<String, String> texts = new HashMap<>();
+	/** Files that are there but couldn't be read, so nothing is written over them. */
+	private final Set<String> unread = new HashSet<>();
 	private final Map<String, Properties> parsed = new HashMap<>();
 	/** For settings waiting on a restart without a {@code running} of their own: the value when first read. */
 	private final Map<Setting, String> firstSeen = new HashMap<>();
@@ -267,6 +271,7 @@ public final class SettingsRegistry {
 	/** Reads every file again. */
 	void reload() {
 		texts.clear();
+		unread.clear();
 		parsed.clear();
 		for (Runnable r : reloads) r.run();
 		for (Group g : everything()) {
@@ -277,6 +282,7 @@ public final class SettingsRegistry {
 				} catch (IOException e) {
 					System.out.println("[oldfaithful-options] WARN Could not read " + s.file + ": " + e);
 					texts.put(s.file, "");
+					unread.add(s.file);
 				}
 			}
 		}
@@ -316,6 +322,11 @@ public final class SettingsRegistry {
 	boolean step(Setting s) {
 		String next = s.next(value(s));
 		if (s.store != null) return s.store.write(next);
+		if (unread.contains(s.file)) {
+			// Written now, it would hold this one line and lose the rest.
+			System.out.println("[oldfaithful-options] WARN Could not save " + s + ": its file couldn't be read");
+			return false;
+		}
 		String text = ConfigFile.set(texts.getOrDefault(s.file, ""), s.key, next);
 		try {
 			ConfigFile.write(configDir.resolve(s.file), text);

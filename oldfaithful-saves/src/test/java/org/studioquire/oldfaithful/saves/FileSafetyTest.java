@@ -180,6 +180,44 @@ class FileSafetyTest {
 		assertFalse(WorldFiles.isProtected(player2));
 	}
 
+	/** Protected only while there's something to lose: a copy kept the next time, or the file gone, and saves go on. */
+	@Test
+	void aProtectedFileSavesAgainOnceACopyIsKept() throws IOException {
+		File world = tmp.resolve("w").toFile();
+		new File(world, "players").mkdirs();
+		Path inTheWay = new File(world, "corrupt").toPath();
+		Files.write(inTheWay, new byte[1]);
+		File player = new File(world, "players/Alex.dat"), gone = new File(world, "players/Steve.dat"), level = new File(world, "level.dat");
+		for (File f : new File[] {player, gone, level}) Files.write(f.toPath(), new byte[] {9, 9, 9});
+		WorldFiles.playerUnreadable(world, player, "Alex");
+		WorldFiles.playerUnreadable(world, gone, "Steve");
+		assertFalse(WorldFiles.levelUnreadable(world));
+		assertTrue(WorldFiles.isProtected(player) && WorldFiles.isProtected(gone) && WorldFiles.isProtected(level));
+
+		Files.delete(inTheWay);
+		Files.delete(gone.toPath());
+		WorldFiles.playerUnreadable(world, player, "Alex");
+		WorldFiles.playerUnreadable(world, gone, "Steve");
+		assertFalse(WorldFiles.isProtected(player));
+		assertFalse(WorldFiles.isProtected(gone));
+		assertTrue(WorldFiles.levelUnreadable(world), "copies kept, so level.dat may be saved (the mixin lifts it, single player only)");
+		Files.delete(level.toPath());
+		assertTrue(WorldFiles.levelUnreadable(world), "a new world in a deleted one's folder");
+	}
+
+	/** Only a region file that can't have a chunk in it lets the land shown in its place be saved. */
+	@Test
+	void aRegionFileHoldsNothingOnlyIfItSurelyDoes() throws IOException {
+		Path region = Files.createDirectory(tmp.resolve("region"));
+		Path file = region.resolve("r.0.0.mcr");
+		assertTrue(ChunkLoad.holdsNothing(file.toFile()));
+		Files.write(file, new byte[700]); // a full disk, partway through a new file's index
+		assertTrue(ChunkLoad.holdsNothing(file.toFile()));
+		Files.write(file, new byte[8192]);
+		assertFalse(ChunkLoad.holdsNothing(file.toFile()));
+		assertFalse(ChunkLoad.holdsNothing(tmp.resolve("away/region/r.0.0.mcr").toFile()), "the whole folder out of reach");
+	}
+
 	@Test
 	void nbtFileCheck() throws IOException {
 		File f = tmp.resolve("x.dat").toFile();

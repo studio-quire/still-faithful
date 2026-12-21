@@ -1,10 +1,12 @@
 package org.studioquire.oldfaithful.options.settings;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -24,15 +26,31 @@ public final class ConfigFile {
 		return Files.isRegularFile(file) ? new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1) : "";
 	}
 
-	/** Written whole or not at all: to a file beside it, then moved over it. */
+	/**
+	 * Written whole or not at all: to a file beside it, then moved over it. Windows refuses the move while another
+	 * program has the file open, as an antivirus does for a moment after each write (a setting clicked twice quickly on a
+	 * busy PC, say), so it's tried for up to half a second.
+	 */
 	public static void write(Path file, String text) throws IOException {
 		Files.createDirectories(file.toAbsolutePath().getParent());
 		Path temp = file.resolveSibling(file.getFileName() + ".tmp");
 		Files.write(temp, text.getBytes(StandardCharsets.ISO_8859_1));
-		try {
-			Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-		} catch (AtomicMoveNotSupportedException e) {
-			Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+		for (int attempt = 1; ; attempt++) {
+			try {
+				Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+				return;
+			} catch (AtomicMoveNotSupportedException e) {
+				Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+				return;
+			} catch (FileSystemException e) {
+				if (attempt == 20) throw e;
+			}
+			try {
+				Thread.sleep(25);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new InterruptedIOException("interrupted writing " + file);
+			}
 		}
 	}
 

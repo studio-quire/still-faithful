@@ -154,6 +154,7 @@ final class HarnessServer implements AutoCloseable {
 		if (!up) Thread.sleep(1000);
 		Integer code = process.waitFor(up ? 120 : 5);
 		if (exit != null) exit[0] = up ? code : Integer.valueOf(-1);
+		else if (up && code == null) task.fail("unknown", "stop", "a server in " + dir.getFileName() + " didn't stop within two minutes");
 		reportCrash(code);
 		List<String> out = new ArrayList<>(process.lines());
 		process.close();

@@ -5,8 +5,8 @@ This folder is a Prism Launcher instance. Prism downloads Minecraft beta 1.7.3 i
 you launch it; everything else @NAME@ needs is already here. You need a Minecraft account that owns the game.
 
 @NAME@ is beta 1.7.3 exactly as it was, with only the problems fixed that come from its age: it runs on today's
-computers and Java, it's safe to use online, it's faster without changing anything you see, and it can't lose your
-world. Beta's own bugs and quirks are left as they were. (Old Faithful is @NAME@ plus fixes for those:
+computers and Java, it's safe to use online, it's faster without changing anything you see, and its saves survive
+a crash. Beta's own bugs and quirks are left as they were. (Old Faithful is @NAME@ plus fixes for those:
 https://studioquire.org/old-faithful/)
 
 What's different from playing beta 1.7.3 as it came:

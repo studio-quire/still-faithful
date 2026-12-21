@@ -123,14 +123,28 @@ public final class Committer {
 			}
 			sleepQuietly(DEBOUNCE_MS);
 			if (paused) continue;
-			if (!drain()) sleepQuietly(1000);
+			if (!drainOrReport()) sleepQuietly(1000);
+		}
+	}
+
+	/** For the committer's own threads, which nothing may end (out of memory, say): what's pending is tried again. */
+	private static boolean drainOrReport() {
+		try {
+			return drain();
+		} catch (Throwable t) {
+			try {
+				error("Saving to disk failed (will retry): " + t);
+			} catch (Throwable ignored) {
+				// Saying so failed too; going on matters more.
+			}
+			return false;
 		}
 	}
 
 	private static void shutdown() {
 		long deadline = System.nanoTime() + SHUTDOWN_LIMIT_MS * 1_000_000L;
 		while (System.nanoTime() < deadline) {
-			drain();
+			drainOrReport();
 			synchronized (LOCK) {
 				boolean idle = regions.isEmpty() && jobs.isEmpty() && inFlight.isEmpty();
 				if (idle && System.nanoTime() - lastActivity > QUIET_MS * 1_000_000L) return;

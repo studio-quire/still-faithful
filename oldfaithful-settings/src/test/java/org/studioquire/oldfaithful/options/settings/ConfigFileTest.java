@@ -3,6 +3,7 @@ package org.studioquire.oldfaithful.options.settings;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -85,6 +86,26 @@ class ConfigFileTest {
 	void commentsThatLookLikeTheKeyStayComments() {
 		String text = "# vsync=true\n! vsync=true\nvsync=true\n";
 		assertEquals("# vsync=true\n! vsync=true\nvsync=false\n", ConfigFile.set(text, "vsync", "false"));
+	}
+
+	/** RandomAccessFile opens without sharing deletion, so Windows refuses to replace the file meanwhile. */
+	@Test
+	void waitsForAFileAnotherProgramHasOpen(@TempDir Path dir) throws Exception {
+		Path file = dir.resolve("x.properties");
+		Files.write(file, new byte[] {'a'});
+		RandomAccessFile held = new RandomAccessFile(file.toFile(), "r");
+		Thread release = new Thread(() -> {
+			try {
+				Thread.sleep(150);
+				held.close();
+			} catch (Exception e) {
+				throw new AssertionError(e);
+			}
+		});
+		release.start();
+		ConfigFile.write(file, "key=true\n");
+		release.join();
+		assertEquals("key=true\n", ConfigFile.read(file));
 	}
 
 	@Test

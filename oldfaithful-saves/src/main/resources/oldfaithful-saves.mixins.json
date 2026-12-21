@@ -12,7 +12,8 @@
     "PersistentStateManagerMixin",
     "PistonBlockMixin",
     "RegionChunkStorageMixin",
-    "RegionFileMixin"
+    "RegionFileMixin",
+    "RegionWorldStorageSourceMixin"
   ],
   "client": [
     "AlphaWorldStorageSourceMixin",

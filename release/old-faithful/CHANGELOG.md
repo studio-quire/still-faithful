@@ -5,6 +5,22 @@ its server package, and names the Pure Faithful release it's built on, whose mod
 that release has them; [Pure Faithful's changelog](https://github.com/studio-quire/pure-faithful/blob/main/CHANGELOG.md)
 covers those. Entries say what a player or server owner notices.
 
+## 0.2.11 (2026-12-21)
+
+Released with Still Faithful 0.9.2, which carries it; on Pure Faithful 0.1.8.
+
+- Pure Faithful 0.1.8's fixes are in the pack, and are the reason to update: they fix several ways a
+  world could still lose land (a region file another program is holding, a full disk, an old world's conversion) or a
+  player what they carried. [Its changelog](https://github.com/studio-quire/pure-faithful/blob/main/CHANGELOG.md) has
+  the detail.
+- Changing a setting on the settings screen while that mod's settings file couldn't be read (another program holding
+  it) no longer loses every other setting in it: nothing is written to the file until it can be read. And if
+  another program, an antivirus say, has the file open for a moment as you change a setting, the game keeps trying for
+  up to half a second; before, the change was refused.
+- **Updating**: import the new zip as a new instance, and before you first launch it copy these from the old one's
+  `.minecraft`: `saves`, `stats` (your statistics and achievements), `config` and `options.txt` (your controls and
+  options).
+
 ## 0.2.10 (2026-11-15)
 
 Released with Still Faithful 0.9.1, which carries it; on Pure Faithful 0.1.7.

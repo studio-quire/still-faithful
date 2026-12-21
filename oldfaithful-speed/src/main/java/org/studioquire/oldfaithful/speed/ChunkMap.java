@@ -20,7 +20,9 @@ import java.util.Set;
  * Writes come from the game thread only (the server thread on a server), as vanilla's. Other threads may read (a threaded minimap, say), as HashMap
  * tolerates in practice: a reader can miss or see a stale entry while the map changes, but never pairs one chunk's key
  * with another's value. Each key and value travel together in one immutable {@link Entry}, the table is replaced
- * whole when it grows, and the last-hit cache is one Entry reference.
+ * whole when it grows, and the last-hit cache is one Entry reference. A reader can put an entry back in that cache just
+ * after the game thread took it out of the map, so an entry says when it has gone: the game thread is never handed a
+ * chunk it has already unloaded.
  * <p>
  * Views (entrySet, keySet, values) iterate a snapshot taken when the iterator is made; their iterators' remove
  * removes from the map. Vanilla never iterates these maps.
@@ -31,6 +33,8 @@ public final class ChunkMap<K, V> extends AbstractMap<K, V> {
 	private static final class Entry {
 		final Object key;
 		final Object value;
+		/** Taken out of the map, or replaced. */
+		boolean gone;
 
 		Entry(Object key, Object value) {
 			this.key = key;
@@ -84,7 +88,7 @@ public final class ChunkMap<K, V> extends AbstractMap<K, V> {
 	public V get(Object key) {
 		Object k = mask(key);
 		Entry l = last;
-		if (l != null && (l.key == k || l.key.equals(k))) return (V) l.value;
+		if (l != null && !l.gone && (l.key == k || l.key.equals(k))) return (V) l.value;
 		Entry e = lookup(table, k);
 		if (e == null) return null;
 		last = e;
@@ -95,7 +99,7 @@ public final class ChunkMap<K, V> extends AbstractMap<K, V> {
 	public boolean containsKey(Object key) {
 		Object k = mask(key);
 		Entry l = last;
-		if (l != null && (l.key == k || l.key.equals(k))) return true;
+		if (l != null && !l.gone && (l.key == k || l.key.equals(k))) return true;
 		return lookup(table, k) != null;
 	}
 
@@ -108,6 +112,7 @@ public final class ChunkMap<K, V> extends AbstractMap<K, V> {
 		int i = find(t, k);
 		if (i >= 0) {
 			V old = (V) t[i].value;
+			t[i].gone = true;
 			t[i] = new Entry(k, value);
 			return old;
 		}
@@ -124,6 +129,7 @@ public final class ChunkMap<K, V> extends AbstractMap<K, V> {
 		int i = find(table, k);
 		if (i < 0) return null;
 		V old = (V) table[i].value;
+		table[i].gone = true;
 		deleteSlot(i);
 		return old;
 	}
@@ -171,6 +177,7 @@ public final class ChunkMap<K, V> extends AbstractMap<K, V> {
 	@Override
 	public void clear() {
 		last = null;
+		for (Entry e : table) if (e != null) e.gone = true;
 		table = new Entry[64];
 		size = 0;
 	}

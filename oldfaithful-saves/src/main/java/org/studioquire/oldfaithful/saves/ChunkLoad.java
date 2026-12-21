@@ -6,12 +6,15 @@ import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.InflaterInputStream;
 
@@ -53,7 +56,9 @@ import org.studioquire.oldfaithful.saves.mixin.EntityRegistryAccessor;
  * <li>What can't be read at all is copied to {@code corrupt/} beside the region folder before anything else happens,
  * and only then regenerated, as vanilla would, so the world goes on and the original bytes are kept for repair.</li>
  * <li>A read error (the file couldn't be read, so there's nothing to copy) is retried; if it persists, the chunk is
- * shown as generated terrain but never saved this session, so the record on disk stays as it is.</li>
+ * shown as generated terrain but never saved this session, so the record on disk stays as it is. The same goes for
+ * every chunk of a region file that can't be opened, unless there's nothing in it yet; the file is tried again as each
+ * of its chunks loads or saves.</li>
  * <li>Each of these is logged and told to the player in chat.</li>
  * </ul>
  * A partly damaged chunk is saved again, repaired, at the next save, once its original is kept. A healthy chunk loads
@@ -64,6 +69,16 @@ public final class ChunkLoad {
 	private static final int MAX_NBT = 64 << 20;
 
 	private static final Set<String> protectedChunks = Collections.synchronizedSet(new HashSet<>());
+	/**
+	 * Region files that couldn't be opened, so each is waited for and told once, not for every chunk in it. By world, so
+	 * a player who left and came back, as they're told to, hears of one that still doesn't open.
+	 */
+	private static final Map<World, Unopened> unopened = Collections.synchronizedMap(new WeakHashMap<>());
+
+	private static final class Unopened {
+		final Set<File> waitedFor = Collections.synchronizedSet(new HashSet<>());
+		final Set<File> told = Collections.synchronizedSet(new HashSet<>());
+	}
 	private static final ThreadLocal<List<String>> salvage = new ThreadLocal<>();
 
 	private ChunkLoad() {
@@ -84,8 +99,19 @@ public final class ChunkLoad {
 
 	public static Result load(File dir, World world, int chunkX, int chunkZ) {
 		RegionFile region = RegionIo.getRegionFile(dir, chunkX, chunkZ);
-		RegionWrites writes = region instanceof RegionFileAccess ? ((RegionFileAccess) region).oldfaithful$writes() : null;
-		if (writes == null) return VANILLA;
+		if (!(region instanceof RegionFileAccess)) return VANILLA;
+		String key = key(dir, chunkX, chunkZ);
+		File file = new File(new File(dir, "region"), "r." + (chunkX >> 5) + "." + (chunkZ >> 5) + ".mcr");
+		RegionWrites writes = open((RegionFileAccess) region, file, world);
+		if (writes == null) {
+			// New land whose file can't be made just now (a full disk) is saved once it can: nothing lies under it.
+			if (holdsNothing(file)) protectedChunks.remove(key);
+			else {
+				protectedChunks.add(key);
+				tellUnopened(file, world, chunkX >> 5, chunkZ >> 5);
+			}
+			return new Result(true, null);
+		}
 		int index = (chunkX & 31) + (chunkZ & 31) * 32;
 		RegionWrites.Raw raw = writes.read(index);
 		for (int attempt = 0; raw.status == RegionWrites.Raw.Status.IO_ERROR && attempt < 3; attempt++) {
@@ -97,9 +123,9 @@ public final class ChunkLoad {
 			}
 			raw = writes.read(index);
 		}
-		String key = key(dir, chunkX, chunkZ);
 		switch (raw.status) {
 			case ABSENT:
+				protectedChunks.remove(key);
 				return new Result(true, null);
 			case IO_ERROR:
 				protectedChunks.add(key);
@@ -114,6 +140,50 @@ public final class ChunkLoad {
 			default:
 				lost(dir, chunkX, chunkZ, raw.bytes, describe(raw), writes.file);
 				return new Result(true, null);
+		}
+	}
+
+	/** The region's writer, trying again to open a file that didn't; null if it still doesn't. */
+	private static RegionWrites open(RegionFileAccess region, File file, World world) {
+		RegionWrites writes = region.oldfaithful$writes();
+		if (writes != null) return writes;
+		Unopened here = unopened.computeIfAbsent(world, w -> new Unopened());
+		int attempts = here.waitedFor.add(file) ? 4 : 1;
+		for (int attempt = 0; attempt < attempts; attempt++) {
+			if (attempt > 0) {
+				try {
+					Thread.sleep(25);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+					break;
+				}
+			}
+			writes = region.oldfaithful$open();
+			if (writes != null) {
+				here.waitedFor.remove(file);
+				here.told.remove(file);
+				return writes;
+			}
+		}
+		return null;
+	}
+
+	private static void tellUnopened(File file, World world, int regionX, int regionZ) {
+		if (!unopened.get(world).told.add(file)) return;
+		int x = regionX * 512, z = regionZ * 512;
+		String message = "The saved land from blocks " + x + ", " + z + " to " + (x + 511) + ", " + (z + 511) + " (" + file.getName()
+				+ ") couldn't be opened; another program may be using it. It shows as new terrain for now, which won't be"
+				+ " saved, so the original stays on disk.";
+		Notices.say(message + " Leaving the world and coming back tries again.", message);
+	}
+
+	/** Whether a region file surely has no chunk in it: not there, or shorter than its index. Not knowing is false. */
+	static boolean holdsNothing(File file) {
+		Path path = file.toPath();
+		try {
+			return Files.size(path) < 2 * RegionWrites.SECTOR;
+		} catch (IOException e) {
+			return Files.isDirectory(path.getParent()) && Files.notExists(path);
 		}
 	}
 
@@ -141,7 +211,7 @@ public final class ChunkLoad {
 		return isProtected(((RegionStorageAccess) storage).oldfaithful$dir(), chunkX, chunkZ);
 	}
 
-	private static String key(File dir, int chunkX, int chunkZ) {
+	static String key(File dir, int chunkX, int chunkZ) {
 		return dir.getAbsolutePath() + "|" + chunkX + "," + chunkZ;
 	}
 
@@ -186,6 +256,15 @@ public final class ChunkLoad {
 		}
 		if (!(entries.get("xPos") instanceof NbtInt)) level.putInt("xPos", chunkX);
 		if (!(entries.get("zPos") instanceof NbtInt)) level.putInt("zPos", chunkZ);
+		if (level.getInt("xPos") != chunkX || level.getInt("zPos") != chunkZ) {
+			// Vanilla's own handling of a record stored under the wrong position (land copied by another tool), before
+			// building it rather than after: vanilla builds it twice, and Faithful Core takes what it keeps in the record
+			// out of it as it reads, so the second would come up without it.
+			System.out.println("Chunk file at " + chunkX + "," + chunkZ + " is in the wrong location; relocating. (Expected "
+					+ chunkX + ", " + chunkZ + ", got " + level.getInt("xPos") + ", " + level.getInt("zPos") + ")");
+			level.putInt("xPos", chunkX);
+			level.putInt("zPos", chunkZ);
+		}
 		if (!isByteArray(entries.get("Data"), 16384)) {
 			level.putByteArray("Data", new byte[16384]);
 			repairs.add("block data (reset)");
@@ -216,15 +295,6 @@ public final class ChunkLoad {
 		salvage.set(dropped);
 		try {
 			chunk = AlphaChunkStorage.loadChunkFromNbt(world, level);
-			if (!chunk.chunkPosEquals(chunkX, chunkZ)) {
-				// Vanilla's own handling of a record stored under the wrong position.
-				System.out.println("Chunk file at " + chunkX + "," + chunkZ + " is in the wrong location; relocating. (Expected "
-						+ chunkX + ", " + chunkZ + ", got " + chunk.x + ", " + chunk.z + ")");
-				level.putInt("xPos", chunkX);
-				level.putInt("zPos", chunkZ);
-				dropped.clear();
-				chunk = AlphaChunkStorage.loadChunkFromNbt(world, level);
-			}
 		} catch (Throwable t) {
 			salvage.remove();
 			lost(dir, chunkX, chunkZ, record, "the chunk can't be built from its data: " + t, regionFile);
@@ -371,6 +441,7 @@ public final class ChunkLoad {
 					+ " kept (see the log). It shows as new terrain for now, which won't be saved, so the original stays on disk.");
 			return;
 		}
+		protectedChunks.remove(key(dir, chunkX, chunkZ));
 		Notices.chunk(chunkX, chunkZ, "in " + regionFile.getName() + " couldn't be read, so it was generated anew. The original is"
 				+ " kept in " + Notices.shortPath(copy) + ".", "in " + regionFile.getName() + " couldn't be read (" + why + "), so it was"
 				+ " generated anew. The original is kept in " + Notices.shortPath(copy) + ".");

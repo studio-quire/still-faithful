@@ -163,7 +163,7 @@ public abstract class LibraryPackTestTask extends ClientStartupTask {
 		List<String> played = launch(shipped, false, args("-Doldfaithful.selftest.libraryPack=on", "-Doldfaithful.selftest.expectSize=1000x600", "-Dorg.prismlauncher.window.dimensions=1000x600", "-Doldfaithful.selftest.expectMaximized=false"), failures);
 		lines.addAll(played);
 		for (String id : withCore()) {
-			expect("as shipped: the loader lists " + id, played.stream().anyMatch(l -> l.contains(id)));
+			expect("as shipped: the loader lists " + id, played.stream().anyMatch(l -> l.contains("- " + id + " ")));
 		}
 		expect("the new world's file has seen Water Bottles", Files.isRegularFile(shipped.resolve("saves/oldfaithful-startup/faithful-world.properties"))
 				&& Files.readString(shipped.resolve("saves/oldfaithful-startup/faithful-world.properties")).contains("mod.water-bottles="));

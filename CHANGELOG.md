@@ -7,6 +7,18 @@ are inside the pack as those releases have them;
 [Pure Faithful's](https://github.com/studio-quire/pure-faithful/blob/main/CHANGELOG.md) cover those. Entries say
 what a player or server owner notices.
 
+## 0.9.2 (2026-12-21)
+
+On Old Faithful 0.2.11 and Pure Faithful 0.1.8. Still Faithful's own mod is unchanged but for its version.
+
+- From Pure Faithful 0.1.8, the reason to update: it fixes several ways a world could still lose land (a
+  region file another program is holding, a full disk, an old world's conversion) or a player what they carried. From
+  Old Faithful 0.2.11: changing a setting while its file can't be read no longer loses the others in it. Their
+  changelogs have the detail.
+- **Updating**: import the new zip as a new instance, and before you first launch it copy these from the old one's
+  `.minecraft`: `saves`, `stats` (your statistics and achievements), `config` and `options.txt` (your controls and
+  options).
+
 ## 0.9.1 (2026-11-15)
 
 On Old Faithful 0.2.10 and Pure Faithful 0.1.7.

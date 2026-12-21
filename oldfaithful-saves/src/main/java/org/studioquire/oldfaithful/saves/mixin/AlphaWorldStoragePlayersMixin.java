@@ -57,6 +57,8 @@ abstract class AlphaWorldStoragePlayersMixin {
 
 	@Inject(method = "loadPlayerData(Ljava/lang/String;)Lnet/minecraft/nbt/NbtCompound;", at = @At("RETURN"))
 	private void oldfaithful$loaded(String name, CallbackInfoReturnable<NbtCompound> cir) {
-		if (cir.getReturnValue() == null) WorldFiles.playerUnreadable(dir, new File(playerDataDir, name + ".dat"), name);
+		File file = new File(playerDataDir, name + ".dat");
+		if (cir.getReturnValue() == null) WorldFiles.playerUnreadable(dir, file, name);
+		else WorldFiles.readable(file);
 	}
 }
